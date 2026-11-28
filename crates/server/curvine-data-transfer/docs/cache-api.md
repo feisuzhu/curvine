@@ -107,6 +107,7 @@ are served by the master at its web port (default `9000`).
 | --- | --- | --- | --- |
 | GET | `/api/mounts` | List UFS mounts without credentials | `200` |
 | GET | `/api/fs/list` | List one Curvine mount-space directory | `200` |
+| POST | `/api/fs/free` | Release the cached copies under a Curvine path | `200` |
 
 `/api/mounts` returns an array sorted by `cv_path`. Each entry carries
 `mount_id`, `cv_path`, `ufs_path`, `write_type`, `access_mode`, `provider`,
@@ -151,3 +152,26 @@ curl 'http://master:9000/api/fs/list?path=/data/s3'
 A path with no Curvine inode and no covering/descendant mount returns `404`.
 A failure to list one UFS mount adds an `errors.ufs` message but leaves the
 Curvine and mount-table entries in the response.
+
+### `POST /api/fs/free`
+
+Releases the cached copies under one Curvine path (the same operation as
+`cv fs free`): the data is not deleted, it stays readable from its UFS and
+simply stops occupying cache capacity.
+
+| Field | Type | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `path` | string | Yes | — | A Curvine path; `/` is refused |
+| `recursive` | boolean | No | `false` | Release the whole subtree |
+
+Response:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | string | The path that was freed |
+| `recursive` | boolean | Whether the subtree was included |
+| `freed_inodes` | integer | Inodes released |
+| `freed_bytes` | integer | Cached bytes released |
+
+`400` for a relative path, an empty path, `/`, or a path that does not exist;
+no `404` of its own -- a master without this route answers `404 not found`.
