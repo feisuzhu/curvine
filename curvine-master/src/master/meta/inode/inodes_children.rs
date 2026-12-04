@@ -101,7 +101,7 @@ impl InodeChildren {
     /// and leave nodes partly empty.
     pub fn from_sorted(children: Vec<InodeView>) -> (Self, Vec<InodePtr>) {
         let mut dirs = Vec::new();
-        let map: BTreeMap<String, Box<InodeView>> = children
+        let set: BTreeSet<NamedChild> = children
             .into_iter()
             .map(|child| {
                 let child = Box::new(child);
@@ -109,10 +109,10 @@ impl InodeChildren {
                     // The boxed node keeps its address when the box moves.
                     dirs.push(InodePtr::from_ref(child.as_ref()));
                 }
-                (child.name().to_owned(), child)
+                NamedChild::new(child)
             })
             .collect();
-        (InodeChildren::Map(map), dirs)
+        (InodeChildren::Map(set), dirs)
     }
 
     // Search for whether the current inode name exists.
