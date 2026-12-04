@@ -23,6 +23,18 @@ use raft::{GetEntriesContext, RaftState};
 use std::collections::HashMap;
 use std::{cmp, mem};
 
+/// The latest snapshot, as `RocksStorageCore::snapshot_covering` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoveringSnapshot {
+    pub index: u64,
+    /// Node whose checkpoint files back the snapshot; a follower that installs
+    /// it downloads them from this node.
+    pub owner: u64,
+    /// UFS replay watermark recorded in the snapshot. Entries above it that the
+    /// snapshot covers are not part of the checkpoint.
+    pub ufs_applied: u64,
+}
+
 pub struct RocksStorageCore {
     pub(crate) raft_state: RaftState,
     pub(crate) snapshot_metadata: SnapshotMetadata,
@@ -380,6 +392,34 @@ impl RocksStorageCore {
         }
     }
 
+    /// The latest snapshot when it already covers at least `min_covered`
+    /// entries starting at `low`, so shipping it beats replaying those entries.
+    /// Reads the snapshot record only when the log tail is far enough ahead of
+    /// `low` for the answer to be yes.
+    pub fn snapshot_covering(
+        &self,
+        low: u64,
+        min_covered: u64,
+    ) -> RaftResult<Option<CoveringSnapshot>> {
+        if min_covered == 0 || self.last_index().saturating_sub(low) < min_covered {
+            return Ok(None);
+        }
+        let Some(bytes) = self.db.get_cf(Self::CF_META, Self::SNAP_KEY)? else {
+            return Ok(None);
+        };
+        let snapshot = Snapshot::decode(&bytes[..])?;
+        let index = snapshot.get_metadata().index;
+        if index < low || index - low + 1 < min_covered {
+            return Ok(None);
+        }
+        let data = SnapshotData::decode(snapshot.get_data())?;
+        Ok(Some(CoveringSnapshot {
+            index,
+            owner: data.node_id,
+            ufs_applied: data.fsm_state.ufs_applied.index,
+        }))
+    }
+
     pub fn compact(&mut self, compact_index: u64) -> RaftResult<()> {
         let first_index = self.first_index();
         let start = self.first_stored_entry()?.unwrap_or(first_index);
@@ -479,7 +519,16 @@ impl RocksStorageCore {
         self.get_entries_context.take()
     }
 
-    pub fn get_entries(&self, low: u64, high: u64) -> RaftResult<Vec<Entry>> {
+    /// Entries in `[low, high)`, stopping once their encoded size passes
+    /// `max_size` (at least one entry is returned). Raft asks for everything up
+    /// to the log tail and trims afterwards; reading only what fits keeps an
+    /// append to a far-behind follower from loading the whole retained log.
+    pub fn get_entries(
+        &self,
+        low: u64,
+        high: u64,
+        max_size: Option<u64>,
+    ) -> RaftResult<Vec<Entry>> {
         if low < self.first_index() {
             return err_ext!(RaftError::raft(raft::Error::Store(
                 raft::StorageError::Compacted
@@ -493,7 +542,28 @@ impl RocksStorageCore {
                 high
             );
         }
-        self.scan_entries(low, high)
+
+        let iter = self.db.range_scan(
+            Self::CF_ENTRIES,
+            RocksUtils::u64_to_bytes(low),
+            RocksUtils::u64_to_bytes(high),
+        )?;
+        let mut vec = Vec::new();
+        let mut size = 0u64;
+        for item in iter {
+            let kv = item?;
+            // The stored value is the encoded entry, so its length is the size
+            // `raft::util::limit_size` counts.
+            let len = kv.1.len() as u64;
+            if let Some(max) = max_size {
+                if !vec.is_empty() && size.saturating_add(len) > max {
+                    break;
+                }
+            }
+            size = size.saturating_add(len);
+            vec.push(Entry::decode(&kv.1[..])?);
+        }
+        Ok(vec)
     }
 
     pub fn scan_entries(&self, low: u64, high: u64) -> RaftResult<Vec<Entry>> {
