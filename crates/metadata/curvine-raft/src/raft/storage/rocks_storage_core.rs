@@ -467,6 +467,18 @@ impl RocksStorageCore {
         Ok(())
     }
 
+    /// Writes `entries` without touching the log range or the snapshot record.
+    /// See `LogStorage::put_covered_entries`.
+    pub fn put_covered_entries(&self, entries: &[Entry]) -> RaftResult<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut batch = StoreWriteBatch::new(&self.db);
+        batch.append_entry(entries)?;
+        batch.commit()?;
+        Ok(())
+    }
+
     pub fn trigger_snap_unavailable(&mut self) {
         self.trigger_snap_unavailable = true;
     }
@@ -527,13 +539,18 @@ impl RocksStorageCore {
     }
 
     pub fn scan_entries(&self, low: u64, high: u64) -> RaftResult<Vec<Entry>> {
+        // Peers reach this through ReadEntries: an inverted range must not
+        // underflow, and a wide one must not size the buffer.
+        if high <= low {
+            return Ok(Vec::new());
+        }
         let iter = self.db.range_scan(
             Self::CF_ENTRIES,
             RocksUtils::u64_to_bytes(low),
             RocksUtils::u64_to_bytes(high),
         )?;
 
-        let mut vec = Vec::with_capacity((high - low) as usize);
+        let mut vec = Vec::with_capacity((high - low).min(1024) as usize);
         for item in iter {
             let kv = item?;
             let entry: Entry = Entry::decode(&kv.1[..])?;
