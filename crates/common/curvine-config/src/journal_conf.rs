@@ -106,13 +106,6 @@ pub struct JournalConf {
     // concurrent reads on the owner.
     pub snapshot_download_parallel: usize,
 
-    // A follower that is missing at least this many log entries already covered
-    // by the leader's latest snapshot is sent that snapshot instead of the log.
-    // The leader keeps up to `retain_checkpoint_num * snapshot_entries` entries,
-    // so without this a new or wiped master replays the whole history through
-    // append messages. Zero always replicates through the log.
-    pub snapshot_catchup_entries: u64,
-
     // Network configuration between raft node communications.
     // Set the client service connection timeout and retry policy.
     pub conn_retry_max_duration_ms: u64,
@@ -410,7 +403,6 @@ impl Default for JournalConf {
             snapshot_entries: 1_000_000,
             snapshot_read_chunk_size: 1024 * 1024,
             snapshot_download_parallel: 8,
-            snapshot_catchup_entries: 1000,
 
             conn_retry_max_duration_ms: 0,
             conn_retry_min_sleep_ms: 10 * 1000,
