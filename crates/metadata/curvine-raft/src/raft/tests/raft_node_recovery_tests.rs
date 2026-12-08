@@ -1326,7 +1326,6 @@ fn min_commit_with_unreported_voters_trims_nothing() {
     assert_eq!(node.min_commit(), Some(0));
 }
 
-<<<<<<< HEAD
 /// A snapshot taken while UFS side effects were still owed carries the journal
 /// range in its payload. A receiver that never had those entries must get them
 /// back below `first_index`, otherwise UFS replay reports a gap forever.
