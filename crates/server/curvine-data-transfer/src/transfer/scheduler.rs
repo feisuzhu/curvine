@@ -3111,11 +3111,12 @@ mod tests {
 
         let accepted = fixture
             .rt
-            .block_on(
-                fixture
-                    .scheduler
-                    .dispatch_batch(job, &test_lease(job), claimed.clone()),
-            )
+            .block_on(fixture.scheduler.dispatch_batch(
+                job,
+                &test_lease(job),
+                claimed.clone(),
+                &mut DispatchPass::default(),
+            ))
             .unwrap();
         assert_eq!(accepted, TASKS - 1);
 
