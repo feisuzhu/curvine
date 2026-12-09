@@ -30,6 +30,9 @@ pub use self::egress::{
     EGRESS_GROUP_PROPERTY,
 };
 
+mod data_endpoint;
+pub use self::data_endpoint::*;
+
 pub const FOLDER_SUFFIX: &str = "/";
 
 #[macro_export]
