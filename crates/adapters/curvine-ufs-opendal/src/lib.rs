@@ -2825,7 +2825,8 @@ mod deferred_create_tests {
             .unwrap()
             .finish();
         OpendalFileSystem {
-            operator,
+            operator: operator.clone(),
+            read_operator: operator,
             scheme: "file".to_string(),
             bucket_or_container: String::new(),
             read_chunk_size: OpendalConf::DEFAULT_READ_CHUNK_SIZE,
