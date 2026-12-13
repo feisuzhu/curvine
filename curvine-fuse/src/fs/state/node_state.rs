@@ -1521,6 +1521,26 @@ impl NodeState {
     }
 
     pub async fn fs_stat(&self, ino: u64, name: Option<&str>) -> FuseResult<FileStatus> {
+        // A named stat is the same negative-lookup problem as LOOKUP: cp stats
+        // the destination name before creating it, and each such probe used to
+        // cost a UFS round trip. One listing per directory answers them all.
+        if let (true, Some(name)) = (self.enable_meta_cache, name) {
+            let (valid, parent_path) = {
+                let dir = self.dir_read();
+                (
+                    dir.dir_scan_valid(ino, self.meta_cache_ttl),
+                    dir.get_path_common(ino, None).ok(),
+                )
+            };
+            if !valid {
+                if let Some(parent_path) = parent_path {
+                    self.fill_dir_scan(ino, &parent_path).await;
+                }
+            }
+            if self.dir_read().dir_scan_valid(ino, self.meta_cache_ttl) {
+                return err_fuse!(libc::ENOENT, "inode {} {} not found", ino, name);
+            }
+        }
         let (path, snapshot) = match self.probe_status(ino, name)? {
             StatProbe::Hit(status) => return Ok(status),
             StatProbe::Miss { path, snapshot } => (path, snapshot),
