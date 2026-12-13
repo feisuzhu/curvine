@@ -131,7 +131,8 @@ impl<K: Eq + Hash + Display + Clone, T> AsyncSharedMap<K, T> {
             let mut state = entry.lock().await;
             if trace {
                 eprintln!(
-                    "cv-trace op=map_lock lock_us={}",
+                    "cv-trace op=map_lock ts={} lock_us={}",
+                    crate::now_us(),
                     t_lock.elapsed().as_micros()
                 );
             }
@@ -155,7 +156,8 @@ impl<K: Eq + Hash + Display + Clone, T> AsyncSharedMap<K, T> {
 
             if trace {
                 eprintln!(
-                    "cv-trace op=map_create fut_us={} total_us={}",
+                    "cv-trace op=map_create ts={} fut_us={} total_us={}",
+                    crate::now_us(),
                     t_fut.elapsed().as_micros(),
                     t_lock.elapsed().as_micros()
                 );

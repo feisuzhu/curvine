@@ -804,6 +804,13 @@ impl<T: FileSystem> FuseReceiver<T> {
             );
         }
 
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace dispatch_end ts={} opcode={:?}",
+                curvine_runtime::now_us(),
+                req.opcode()
+            );
+        }
         res?;
         Ok(())
     }

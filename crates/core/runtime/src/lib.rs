@@ -34,3 +34,12 @@ pub fn trace_ops() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("CURVINE_TRACE_OPS").is_some_and(|v| v != "0"))
 }
+
+/// Microseconds since the epoch, for the per-operation timelines printed when
+/// `CURVINE_TRACE_OPS` is set.
+pub fn now_us() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_micros())
+        .unwrap_or(0)
+}

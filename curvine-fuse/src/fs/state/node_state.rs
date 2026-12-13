@@ -510,13 +510,33 @@ impl NodeState {
         flags: OpenFlags,
         opts: CreateFileOpts,
     ) -> FuseResult<Arc<FuseWriter>> {
-        self.writers
+        let t_all = std::time::Instant::now();
+        let r = self
+            .writers
             .get_or_create(ino, async {
+                let t_open = std::time::Instant::now();
                 let writer = self.fs.open_with_opts(path, opts, flags).await?;
+                let open_us = t_open.elapsed().as_micros();
                 let writer = FuseWriter::new(&self.conf, self.fs.clone_runtime(), writer);
+                if curvine_runtime::trace_ops() {
+                    eprintln!(
+                        "cv-trace op=gorc_lambda path={} unified_open_us={} writer_new_us={}",
+                        path.path(),
+                        open_us,
+                        t_open.elapsed().as_micros(),
+                    );
+                }
                 Ok(Arc::new(writer))
             })
-            .await
+            .await;
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace op=get_or_create_writer path={} total_us={}",
+                path.path(),
+                t_all.elapsed().as_micros()
+            );
+        }
+        r
     }
 
     pub async fn new_writer(
@@ -575,6 +595,7 @@ impl NodeState {
         }
 
         // Resolve inode once so the writer-map key always equals the handle ino.
+        let t_nh = std::time::Instant::now();
         let (ino, writer) = match ino {
             Some(ino) => {
                 let writer = self.get_or_create_writer(ino, path, flags, opts).await?;
@@ -612,12 +633,22 @@ impl NodeState {
             None
         };
 
+        let got_writer = t_nh.elapsed().as_micros();
         let mut status = writer.status().clone();
         status.id = ino as i64;
 
         let handle = self
             .insert_handle_with_writer(ino, reader, Some(writer), status)
             .await;
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace op=new_handle ts={} path={} writer_us={} insert_us={}",
+                curvine_runtime::now_us(),
+                path.path(),
+                got_writer,
+                t_nh.elapsed().as_micros()
+            );
+        }
 
         Ok(handle)
     }
@@ -1593,8 +1624,10 @@ impl NodeState {
         };
         if trace {
             eprintln!(
-                "cv-trace op=fs_create path={} lock_us={} handle_us={} total_us={}",
+                "cv-trace op=fs_create ts={} path={} get_name_us={} lock_us={} handle_us={} total_us={}",
+                curvine_runtime::now_us(),
                 path.path(),
+                t.elapsed().as_micros(),
                 lock_us,
                 t_handle.elapsed().as_micros(),
                 t_all.elapsed().as_micros()

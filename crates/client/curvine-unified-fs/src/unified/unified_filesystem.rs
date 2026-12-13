@@ -1100,7 +1100,8 @@ impl UnifiedFileSystem {
             let mount_hit = self.get_mount(path, rpc_code).await?;
             if curvine_runtime::trace_ops() {
                 eprintln!(
-                    "cv-trace op=get_mount path={} rpc={:?} mount_us={} found={}",
+                    "cv-trace op=get_mount ts={} path={} rpc={:?} mount_us={} found={}",
+                    curvine_runtime::now_us(),
                     path.path(),
                     rpc_code,
                     t_mount.elapsed().as_micros(),
@@ -1170,7 +1171,8 @@ impl UnifiedFileSystem {
                     };
                     if trace {
                         eprintln!(
-                            "cv-trace op=ufs_open path={} defer={} ufs_us={} total_us={}",
+                            "cv-trace op=ufs_open ts={} path={} defer={} ufs_us={} total_us={}",
+                            curvine_runtime::now_us(),
                             path.path(),
                             defer_create,
                             t_ufs.elapsed().as_micros(),

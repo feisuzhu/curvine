@@ -1881,7 +1881,8 @@ impl fs::FileSystem for CurvineFileSystem {
 
         if trace {
             eprintln!(
-                "cv-trace op=open path={} stat_us={} fs_open_us={} total_us={}",
+                "cv-trace op=open ts={} path={} stat_us={} fs_open_us={} total_us={}",
+                curvine_runtime::now_us(),
                 path.path(),
                 stat_us,
                 open_us,
@@ -1904,6 +1905,7 @@ impl fs::FileSystem for CurvineFileSystem {
 
         let trace = curvine_runtime::trace_ops();
         let t_all = std::time::Instant::now();
+        let t_entry = std::time::Instant::now();
         let ino = op.header.nodeid;
         let name = try_option!(op.name.to_str());
         if name.len() > FUSE_MAX_NAME_LENGTH {
@@ -1911,7 +1913,9 @@ impl fs::FileSystem for CurvineFileSystem {
         }
 
         let path = self.state.get_path_common(ino, Some(name))?;
+        let gp = t_entry.elapsed().as_micros();
         self.ensure_writable_path(&path)?;
+        let ew = t_entry.elapsed().as_micros();
 
         let t = std::time::Instant::now();
         let mode = self
@@ -1922,13 +1926,18 @@ impl fs::FileSystem for CurvineFileSystem {
         let t = std::time::Instant::now();
         let handle = self.state.fs_create(ino, name, op.arg.flags, opts).await?;
         let create_us = t.elapsed().as_micros();
+        let after_create = t_entry.elapsed().as_micros();
         let attr = FuseUtils::status_to_attr(&self.conf, &handle.status())?;
         if trace {
             eprintln!(
-                "cv-trace op=create path={} norm_us={} fs_create_us={} total_us={}",
+                "cv-trace op=create ts={} path={} get_path_us={} ensure_us={} norm_us={} fs_create_us={} after_create_us={} total_us={}",
+                curvine_runtime::now_us(),
                 path.path(),
+                gp,
+                ew,
                 norm_us,
                 create_us,
+                after_create,
                 t_all.elapsed().as_micros()
             );
         }
