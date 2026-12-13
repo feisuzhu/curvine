@@ -1128,11 +1128,20 @@ impl UnifiedFileSystem {
                 }
 
                 Some((ufs_path, mount)) => {
-                    if let Err(e) = self.cv.delete_with_opts(path, false, true).await {
-                        if !matches!(e, FsError::FileNotFound(_)) {
-                            warn!("failed to delete cache for {}: {}", path, e);
+                    // Best-effort cache invalidation, off the caller's path: this
+                    // runs inside `->create`, where the kernel holds the parent
+                    // directory's lock, and the delete costs a round trip on a
+                    // mount path (~250 ms), so awaiting it serialises every
+                    // create in the directory.
+                    let cache_fs = self.cv.clone();
+                    let cache_path = path.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = cache_fs.delete_with_opts(&cache_path, false, true).await {
+                            if !matches!(e, FsError::FileNotFound(_)) {
+                                warn!("failed to delete cache for {}: {}", cache_path, e);
+                            }
                         }
-                    }
+                    });
 
                     write_path = ufs_path.full_path().to_owned();
                     let ufs = mount.ufs()?;
