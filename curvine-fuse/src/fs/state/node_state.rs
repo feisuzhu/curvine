@@ -1295,6 +1295,46 @@ impl NodeState {
         }
     }
 
+    /// Populate one directory from the UFS listing so that a name absent from it
+    /// can be answered without a per-name round trip. Time-boxed: a directory too
+    /// large to list quickly stays per-name (scan_complete unset, current
+    /// behavior), and a complete scan is reused for `meta_cache_ttl`.
+    async fn fill_dir_scan(&self, ino: u64, dir_path: &Path) {
+        const BUDGET: std::time::Duration = std::time::Duration::from_millis(1500);
+        let start = std::time::Instant::now();
+        let list_limit = self.conf.list_limit;
+        let mut stream = match self
+            .fs
+            .list_stream(dir_path, ListOptions::with_limit(list_limit))
+            .await
+        {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        use futures::StreamExt;
+        let mut complete = true;
+        while let Some(item) = stream.next().await {
+            if start.elapsed() > BUDGET {
+                complete = false;
+                break;
+            }
+            let Ok(status) = item else {
+                complete = false;
+                break;
+            };
+            if status.name == "." || status.name == ".." {
+                continue;
+            }
+            let child_name = status.name.clone();
+            let mut dir = self.dir_write();
+            let _ = dir.lookup(ino, &child_name, status, true);
+        }
+        if complete {
+            let mut dir = self.dir_write();
+            let _ = dir.mark_scan_complete(ino);
+        }
+    }
+
     pub async fn fs_lookup(&self, ino: u64, name: &str) -> FuseResult<fuse_attr> {
         let (ino, cow_name, root_status) = if name == FUSE_CURRENT_DIR || name == FUSE_PARENT_DIR {
             let dot = self.resolve_dot(ino, name)?;
@@ -1322,12 +1362,28 @@ impl NodeState {
         }
 
         let path = {
-            let dir = self.dir_read();
-
-            if self.enable_meta_cache && dir.dir_scan_valid(ino, self.meta_cache_ttl) {
-                return err_fuse!(libc::ENOENT, "inode {} {} not found", ino, name);
+            if self.enable_meta_cache {
+                let (valid, parent_path) = {
+                    let dir = self.dir_read();
+                    (
+                        dir.dir_scan_valid(ino, self.meta_cache_ttl),
+                        dir.get_path_common(ino, None).ok(),
+                    )
+                };
+                if valid {
+                    return err_fuse!(libc::ENOENT, "inode {} {} not found", ino, name);
+                }
+                if let Some(parent_path) = parent_path {
+                    // One listing answers every name in this directory: without it
+                    // each new name costs two UFS existence probes.
+                    self.fill_dir_scan(ino, &parent_path).await;
+                    let dir = self.dir_read();
+                    if dir.dir_scan_valid(ino, self.meta_cache_ttl) {
+                        return err_fuse!(libc::ENOENT, "inode {} {} not found", ino, name);
+                    }
+                }
             }
-
+            let dir = self.dir_read();
             dir.get_path_name(ino, name)?
         };
 

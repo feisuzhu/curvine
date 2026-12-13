@@ -28,6 +28,7 @@ use curvine_ufs_api::OpendalConf;
 use curvine_ufs_api::OssHdfsConf;
 use curvine_ufs_api::{err_ufs, FOLDER_SUFFIX};
 use futures::future::ready;
+use futures::join;
 use futures::stream::TryStreamExt;
 use futures::StreamExt;
 use opendal::services::*;
@@ -1571,10 +1572,17 @@ impl OpendalFileSystem {
             (self.get_dir_path(path)?, self.get_object_path(path)?)
         };
 
-        let mut metadata = self.get_object_status(&first_path).await?;
+        // Probe both spellings at once: a name that exists in neither costs two
+        // round trips sequentially, which is what every negative lookup on a
+        // cache_mode path paid before a create.
+        let (mut metadata, second) = futures::join!(
+            self.get_object_status(&first_path),
+            self.get_object_status(&second_path)
+        );
+        let mut metadata = metadata?;
 
         if metadata.is_none() {
-            metadata = self.get_object_status(&second_path).await?;
+            metadata = second?;
         }
 
         Ok(metadata.map(|m| Self::read_status(path, &m)))
