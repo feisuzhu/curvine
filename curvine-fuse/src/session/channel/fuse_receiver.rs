@@ -569,6 +569,22 @@ impl<T: FileSystem> FuseReceiver<T> {
         buf: BytesMut,
         wait_start: Option<Instant>,
     ) -> FuseResult<ReceiveOutcome> {
+        if curvine_runtime::trace_ops() {
+            let opcode = buf
+                .get(4..8)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap_or_default()))
+                .unwrap_or(0);
+            let unique = buf
+                .get(8..16)
+                .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
+                .unwrap_or(0);
+            eprintln!(
+                "cv-trace recv ts={} opcode_raw={} unique={}",
+                curvine_runtime::now_us(),
+                opcode,
+                unique
+            );
+        }
         let parsed = FuseRequest::from_bytes(buf.freeze());
         if let Some(start) = wait_start {
             FuseMetrics::get().record_receive_loop_wait(start.elapsed().as_micros() as u64);
