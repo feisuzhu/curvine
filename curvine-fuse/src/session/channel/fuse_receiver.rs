@@ -347,6 +347,20 @@ impl<T: FileSystem> FuseReceiver<T> {
         let metrics_enabled = rep.metrics.is_some();
         // The frame header is already trusted here, so complete a malformed payload
         // with EPROTO instead of leaving the kernel waiting for this unique.
+        if curvine_runtime::trace_ops() {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_micros())
+                .unwrap_or(0);
+            let ino = 0u64;
+            eprintln!(
+                "cv-trace dispatch ts={} opcode={:?} unique={} ino={}",
+                ts,
+                req.opcode(),
+                req.unique(),
+                ino
+            );
+        }
         let operator = match req.parse_operator() {
             Ok(op) => op,
             Err(err) => {

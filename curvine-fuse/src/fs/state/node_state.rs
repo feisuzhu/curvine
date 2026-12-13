@@ -193,6 +193,21 @@ impl NodeState {
         }
     }
 
+    /// Bump a cached directory's mtime after a child was created or removed, so
+    /// the kernel's follow-up GETATTR is served from the cache instead of falling
+    /// back to a UFS HEAD (cache_mode directories keep no local attributes and a
+    /// fallback stat of a directory is one metadata LIST per create).
+    pub fn touch_dir(&self, ino: u64) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut lock = self.dir_write();
+        if let Some(inode) = lock.get_inode_mut(ino, None) {
+            inode.status.mtime = now;
+        }
+    }
+
     pub fn update_status(&self, ino: u64, name: Option<&str>, status: &FileStatus) -> bool {
         let mut lock = self.dir_write();
         let inode = match lock.get_inode_mut(ino, name) {

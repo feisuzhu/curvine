@@ -1948,10 +1948,11 @@ impl fs::FileSystem for CurvineFileSystem {
         // cache that zero: the next GETATTR is answered from the dcache, which
         // release() refreshes with the committed length (#2881).
         let (attr_valid, attr_valid_nsec) = (0, 0);
-        // Creating a name bumps the parent's mtime/ctime on the master, but the
-        // daemon's metadata cache would otherwise keep serving the old times to
-        // the kernel's post-create GETATTR (pjdfstest open/00 33-34).
-        self.state.invalid_cache(ino, None, INVAL_REASON_CREATE);
+        // Creating a name bumps the parent's mtime/ctime on the master. Update the
+        // cached dir in place (pjdfstest open/00 33-34) instead of invalidating it:
+        // an invalidated cache_mode directory makes the kernel's post-create
+        // GETATTR fall back to a UFS metadata round trip per file.
+        self.state.touch_dir(ino);
         let r = fuse_create_out(
             fuse_entry_out {
                 nodeid: handle.ino(),
@@ -2052,10 +2053,22 @@ impl fs::FileSystem for CurvineFileSystem {
                 // The writer's committed length is already cached on the inode.
                 Some(_) => {}
                 // The close did not complete cleanly, so the backend is the only
-                // trustworthy source for the file's final state.
-                None => self
-                    .state
-                    .invalid_cache(op.header.nodeid, None, INVAL_REASON_RELEASE),
+                // trustworthy source for the file's final state. A clean close of a
+                // handle that wrote nothing keeps the object as it was: when the
+                // cached length is already 0 (a fresh create, or an empty file that
+                // was not truncated) the cached status is the truth, and dropping
+                // it would make the next stat pay a UFS HEAD per file.
+                None => {
+                    let keep_empty = release_result.is_ok()
+                        && handle.status().len == 0
+                        && handle
+                            .writer_progress()
+                            .is_some_and(|p| !p.wrote && p.len == 0);
+                    if !keep_empty {
+                        self.state
+                            .invalid_cache(op.header.nodeid, None, INVAL_REASON_RELEASE);
+                    }
+                }
             }
         }
 
