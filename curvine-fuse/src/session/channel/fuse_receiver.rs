@@ -462,8 +462,17 @@ impl<T: FileSystem> FuseReceiver<T> {
 
     async fn dispatch(&self, req: FuseRequest) {
         let is_stream = req.is_stream();
+        // FLUSH and RELEASE are stream ops but do backend work: a cache_mode
+        // release publishes the deferred object (an S3 round trip, ~300 ms), and
+        // awaiting it here stalls the single receive loop - the next create then
+        // sits in the kernel queue for that whole time even though its handler
+        // takes microseconds. Dispatch them concurrently, like metadata ops.
+        let backend_heavy = matches!(
+            req.opcode(),
+            FuseOpCode::FUSE_FLUSH | FuseOpCode::FUSE_RELEASE
+        );
         let task = self.new_dispatch_task(req, is_stream);
-        if is_stream {
+        if is_stream && !backend_heavy {
             task.await;
         } else {
             // Keep the handle: a detached metadata task holds a task-queue
