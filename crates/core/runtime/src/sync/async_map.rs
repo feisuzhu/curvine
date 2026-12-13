@@ -126,7 +126,15 @@ impl<K: Eq + Hash + Display + Clone, T> AsyncSharedMap<K, T> {
     {
         loop {
             let entry = self.get_entry(key.clone());
+            let trace = crate::trace_ops();
+            let t_lock = std::time::Instant::now();
             let mut state = entry.lock().await;
+            if trace {
+                eprintln!(
+                    "cv-trace op=map_lock lock_us={}",
+                    t_lock.elapsed().as_micros()
+                );
+            }
             if !self.is_current_entry(&key, &entry) {
                 continue;
             }
@@ -136,6 +144,7 @@ impl<K: Eq + Hash + Display + Clone, T> AsyncSharedMap<K, T> {
                 return Ok(resource);
             }
 
+            let t_fut = std::time::Instant::now();
             let resource = match fut.await {
                 Ok(resource) => resource,
                 Err(e) => {
@@ -144,6 +153,13 @@ impl<K: Eq + Hash + Display + Clone, T> AsyncSharedMap<K, T> {
                 }
             };
 
+            if trace {
+                eprintln!(
+                    "cv-trace op=map_create fut_us={} total_us={}",
+                    t_fut.elapsed().as_micros(),
+                    t_lock.elapsed().as_micros()
+                );
+            }
             state.refs = 1;
             state.resource = Some(resource.clone());
             return Ok(resource);
