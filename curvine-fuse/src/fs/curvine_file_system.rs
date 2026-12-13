@@ -1828,7 +1828,10 @@ impl fs::FileSystem for CurvineFileSystem {
     async fn open(&self, op: Open<'_>) -> FuseResult<fuse_open_out> {
         let action = OpenAction::try_from(op.arg.flags)?;
         let path = self.state.get_path(op.header.nodeid)?;
+        let trace = curvine_runtime::trace_ops();
+        let t_stat = std::time::Instant::now();
         let status = self.state.fs_stat(op.header.nodeid, None).await?;
+        let stat_us = t_stat.elapsed().as_micros();
         if is_special_file_type(status.file_type) {
             let truncate = (op.arg.flags & libc::O_TRUNC as u32) != 0;
             if action.write() || truncate {
@@ -1853,7 +1856,9 @@ impl fs::FileSystem for CurvineFileSystem {
         let ino = op.header.nodeid;
         let opts = FuseUtils::open_opts(&self.fs);
 
+        let t_open = std::time::Instant::now();
         let handle = self.state.fs_open(ino, op.arg.flags, opts).await?;
+        let open_us = t_open.elapsed().as_micros();
 
         let keep_cache = if self.conf.direct_io {
             false
@@ -1874,6 +1879,15 @@ impl fs::FileSystem for CurvineFileSystem {
         };
         let open_flags = FuseUtils::file_open_flags(&self.conf, keep_cache);
 
+        if trace {
+            eprintln!(
+                "cv-trace op=open path={} stat_us={} fs_open_us={} total_us={}",
+                path.path(),
+                stat_us,
+                open_us,
+                t_stat.elapsed().as_micros()
+            );
+        }
         let entry = fuse_open_out {
             fh: handle.fh(),
             open_flags,
@@ -1897,12 +1911,27 @@ impl fs::FileSystem for CurvineFileSystem {
         let path = self.state.get_path_common(ino, Some(name))?;
         self.ensure_writable_path(&path)?;
 
+        let trace = curvine_runtime::trace_ops();
+        let t_all = std::time::Instant::now();
+        let t = std::time::Instant::now();
         let mode = self
             .normalize_file_creation_mode(op.header, op.arg.mode, op.arg.umask)
             .await?;
+        let norm_us = t.elapsed().as_micros();
         let opts = FuseUtils::create_opts(&op, &self.fs, mode);
+        let t = std::time::Instant::now();
         let handle = self.state.fs_create(ino, name, op.arg.flags, opts).await?;
+        let create_us = t.elapsed().as_micros();
         let attr = FuseUtils::status_to_attr(&self.conf, &handle.status())?;
+        if trace {
+            eprintln!(
+                "cv-trace op=create path={} norm_us={} fs_create_us={} total_us={}",
+                path.path(),
+                norm_us,
+                create_us,
+                t_all.elapsed().as_micros()
+            );
+        }
 
         if attr.ino != handle.ino() {
             return err_fuse!(

@@ -1531,8 +1531,13 @@ impl NodeState {
         opts: CreateFileOpts,
     ) -> FuseResult<Arc<FileHandle>> {
         let flags = OpenFlags::new(flags);
+        let trace = curvine_runtime::trace_ops();
+        let t_all = std::time::Instant::now();
         let path = self.get_path_name(ino, name)?;
+        let t = std::time::Instant::now();
         let _guard = self.lock_path(&path).await;
+        let lock_us = t.elapsed().as_micros();
+        let t_handle = std::time::Instant::now();
 
         let handle = if flags.read_only() {
             // The file is completed right away, so a pre-allocated first
@@ -1556,11 +1561,29 @@ impl NodeState {
         } else {
             self.new_handle(None, &path, flags, opts).await?
         };
+        if trace {
+            eprintln!(
+                "cv-trace op=fs_create path={} lock_us={} handle_us={} total_us={}",
+                path.path(),
+                lock_us,
+                t_handle.elapsed().as_micros(),
+                t_all.elapsed().as_micros()
+            );
+        }
+        let t_lookup = std::time::Instant::now();
         self.lookup_status(ino, name, &handle.status())?;
         // Same recording as the read_only branch: `handle.status()` is
         // re-stamped with the FUSE ino, the handle's writer is not (#2692).
         if let Some(backend_status) = handle.writer_status() {
             self.set_master_id(handle.ino(), backend_status.id);
+        }
+        if trace {
+            eprintln!(
+                "cv-trace op=fs_create_lookup path={} lookup_us={} total_us={}",
+                path.path(),
+                t_lookup.elapsed().as_micros(),
+                t_all.elapsed().as_micros()
+            );
         }
         Ok(handle)
     }
@@ -1573,7 +1596,16 @@ impl NodeState {
     ) -> FuseResult<Arc<FileHandle>> {
         let flags = OpenFlags::new(flags);
         let path = self.get_path(ino)?;
-        self.new_handle(Some(ino), &path, flags, opts).await
+        let t = std::time::Instant::now();
+        let handle = self.new_handle(Some(ino), &path, flags, opts).await?;
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace op=fs_open path={} new_handle_us={}",
+                path.path(),
+                t.elapsed().as_micros()
+            );
+        }
+        Ok(handle)
     }
 
     pub async fn new_meta_handle(

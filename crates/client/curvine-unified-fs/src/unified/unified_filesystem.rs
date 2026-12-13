@@ -1128,6 +1128,8 @@ impl UnifiedFileSystem {
                 }
 
                 Some((ufs_path, mount)) => {
+                    let trace = curvine_runtime::trace_ops();
+                    let t_open = std::time::Instant::now();
                     // Best-effort cache invalidation, off the caller's path: this
                     // runs inside `->create`, where the kernel holds the parent
                     // directory's lock, and the delete costs a round trip on a
@@ -1149,11 +1151,21 @@ impl UnifiedFileSystem {
                         return ufs.append(&ufs_path).await;
                     }
 
+                    let t_ufs = std::time::Instant::now();
                     let writer = if defer_create {
                         ufs.open_for_write(&ufs_path, flags).await?
                     } else {
                         ufs.create(&ufs_path, flags.overwrite()).await?
                     };
+                    if trace {
+                        eprintln!(
+                            "cv-trace op=ufs_open path={} defer={} ufs_us={} total_us={}",
+                            path.path(),
+                            defer_create,
+                            t_ufs.elapsed().as_micros(),
+                            t_open.elapsed().as_micros()
+                        );
+                    }
 
                     if mount.info.write_cache_enabled() {
                         let mirror_opts = mount.info.merge_create_opts(opts);

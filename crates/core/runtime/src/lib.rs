@@ -27,3 +27,10 @@ pub fn thread_name() -> String {
         .unwrap_or("unknown")
         .to_string()
 }
+
+/// True when `CURVINE_TRACE_OPS` is set: enables the per-operation segment
+/// timings used to profile the FUSE handlers on a live mount.
+pub fn trace_ops() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CURVINE_TRACE_OPS").is_some_and(|v| v != "0"))
+}
