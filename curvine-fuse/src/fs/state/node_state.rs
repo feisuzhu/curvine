@@ -1438,6 +1438,14 @@ impl NodeState {
             StatProbe::Hit(status) => return Ok(status),
             StatProbe::Miss { path, snapshot } => (path, snapshot),
         };
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace op=stat_miss path={} meta_cache_enabled={}",
+                path.path(),
+                self.enable_meta_cache
+            );
+        }
+        let t_ufs = std::time::Instant::now();
         let mut status = match self.fs.get_status(&path).await {
             Ok(status) => status,
             Err(e) => match self.pending_create_status(ino, &e).await {
@@ -1445,6 +1453,13 @@ impl NodeState {
                 None => return Err(e.into()),
             },
         };
+        if curvine_runtime::trace_ops() {
+            eprintln!(
+                "cv-trace op=ufs_stat path={} ufs_us={}",
+                path.path(),
+                t_ufs.elapsed().as_micros()
+            );
+        }
         self.apply_time_floor(ino, name, &mut status);
 
         self.cache_resolved_status(ino, name, &status, snapshot);
