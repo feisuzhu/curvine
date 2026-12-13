@@ -20,7 +20,8 @@ use curvine_error::FsResult;
 use curvine_fs_api::{FileSystem, FsKind, ListStream, Path, Reader, Writer};
 use curvine_io::DataSlice;
 use curvine_model::{
-    DeleteResult, FileStatus, FileType, ListOptions, OpenFlags, SetAttrOpts, StoragePolicy,
+    DeleteResult, FileAllocOpts, FileStatus, FileType, ListOptions, OpenFlags, SetAttrOpts,
+    StoragePolicy,
 };
 use curvine_ufs_api::OpendalConf;
 #[cfg(feature = "opendal-oss")]
@@ -901,6 +902,27 @@ impl Writer for OpendalWriter {
     async fn cancel(&mut self) -> FsResult<()> {
         self.plan = CreatePlan::None;
         self.abort_upload().await;
+        Ok(())
+    }
+
+    async fn resize(&mut self, opts: FileAllocOpts) -> FsResult<()> {
+        self.check_not_failed().await?;
+        // An object store can express one resize without a rewrite: truncating to
+        // zero replaces the object with an empty one on the next flush/complete.
+        // Anything else (grow, cut at an offset) has no UFS meaning, and without
+        // this branch the truncate the kernel sends for `open(O_TRUNC)` fell
+        // through to a create that refused the existing object (EIO).
+        if !(opts.truncate && opts.off == 0 && opts.len == 0) {
+            return Err(FsError::unsupported(format!(
+                "resize {:?} on a UFS object",
+                opts
+            )));
+        }
+        self.abort_upload().await;
+        self.chunk.clear();
+        self.pos = 0;
+        self.status.len = 0;
+        self.plan = CreatePlan::Truncate;
         Ok(())
     }
 
