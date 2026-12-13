@@ -1902,6 +1902,8 @@ impl fs::FileSystem for CurvineFileSystem {
             return err_fuse!(libc::EIO);
         }
 
+        let trace = curvine_runtime::trace_ops();
+        let t_all = std::time::Instant::now();
         let ino = op.header.nodeid;
         let name = try_option!(op.name.to_str());
         if name.len() > FUSE_MAX_NAME_LENGTH {
@@ -1911,8 +1913,6 @@ impl fs::FileSystem for CurvineFileSystem {
         let path = self.state.get_path_common(ino, Some(name))?;
         self.ensure_writable_path(&path)?;
 
-        let trace = curvine_runtime::trace_ops();
-        let t_all = std::time::Instant::now();
         let t = std::time::Instant::now();
         let mode = self
             .normalize_file_creation_mode(op.header, op.arg.mode, op.arg.umask)

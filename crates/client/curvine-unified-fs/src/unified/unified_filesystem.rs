@@ -1096,7 +1096,18 @@ impl UnifiedFileSystem {
             } else {
                 RpcCode::CreateFile
             };
-            match self.get_mount(path, rpc_code).await? {
+            let t_mount = std::time::Instant::now();
+            let mount_hit = self.get_mount(path, rpc_code).await?;
+            if curvine_runtime::trace_ops() {
+                eprintln!(
+                    "cv-trace op=get_mount path={} rpc={:?} mount_us={} found={}",
+                    path.path(),
+                    rpc_code,
+                    t_mount.elapsed().as_micros(),
+                    mount_hit.is_some()
+                );
+            }
+            match mount_hit {
                 None => {
                     let writer = self
                         .open_cv_writer(path, opts, flags, alloc_first_block)
