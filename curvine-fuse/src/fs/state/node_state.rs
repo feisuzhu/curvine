@@ -3921,7 +3921,6 @@ mod test {
             let _ = std::fs::remove_file(&local_path);
         });
     }
-<<<<<<< HEAD
 
     /// Set up a file:// cache-mode mount with one existing 6-byte object.
     fn ufs_mount_with_file(

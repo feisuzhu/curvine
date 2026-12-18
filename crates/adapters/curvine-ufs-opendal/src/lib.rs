@@ -2904,6 +2904,7 @@ mod deferred_create_tests {
             .unwrap()
             .finish();
         OpendalFileSystem {
+            read_operator: operator.clone(),
             operator,
             scheme: "file".to_string(),
             bucket_or_container: String::new(),
