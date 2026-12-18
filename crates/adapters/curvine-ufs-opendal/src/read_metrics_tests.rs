@@ -108,6 +108,7 @@ fn reader(store: &Arc<Store>, path: &str, source: UfsReadSource) -> OpendalReade
         status: Default::default(),
         read_policy: ReadPolicy::Sequential,
         operation_timeout: Duration::from_secs(5),
+        last_read_end: -1,
     }
 }
 

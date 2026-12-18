@@ -277,7 +277,6 @@ impl BackendHandle {
         reader.reclaim_idle(now_ms, ttl_ms).await
     }
 
->>>>>>> 2b7b7e6e14ffa12d659456494e8bc8fda75fec19
     /// A clone of the current lock-guarded file status.
     pub fn status(&self) -> FileStatus {
         self.status.read().unwrap().clone()
